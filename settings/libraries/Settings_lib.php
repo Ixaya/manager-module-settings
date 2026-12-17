@@ -312,8 +312,8 @@ final class Settings_lib
 			$scope,
 			$owner,
 			$actor_id,
-			$this->audit_value(is_array($existing) ? $existing : null),
-			$this->audit_value(['type' => $type, 'value' => $stored]),
+			$this->audit_value($key, is_array($existing) ? $existing : null),
+			$this->audit_value($key, ['type' => $type, 'value' => $stored]),
 			auth_method: $auth_method,
 		);
 
@@ -365,7 +365,7 @@ final class Settings_lib
 			return false;
 		}
 
-		if (!$this->record_audit($key, $scope, $owner, $actor_id, $this->audit_value($existing), null, deleted: true, auth_method: $auth_method)) {
+		if (!$this->record_audit($key, $scope, $owner, $actor_id, $this->audit_value($key, $existing), null, deleted: true, auth_method: $auth_method)) {
 			$this->CI->db->trans_rollback();
 			log_message('error', "settings: could not append the audit row for the deletion of '{$key}'.");
 
@@ -685,13 +685,21 @@ final class Settings_lib
 		return false;
 	}
 
-	private function audit_value(?array $row): ?string
+	/**
+	 * The value that may reach the trail: the same predicate that masks a response
+	 * body, so a key the project declared secret is never written in clear either.
+	 *
+	 * @param array<string, mixed>|null $row
+	 */
+	private function audit_value(string $key, ?array $row): ?string
 	{
 		if ($row === null) {
 			return null;
 		}
 
-		if ((string) ($row['type'] ?? '') === Settings_schema::TYPE_SECRET) {
+		$type = isset($row['type']) ? (string) $row['type'] : null;
+
+		if ($this->must_mask($key, $type)) {
 			return Settings_schema::AUDIT_MASK;
 		}
 

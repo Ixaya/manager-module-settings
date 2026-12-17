@@ -114,6 +114,35 @@ final class Settings_writeTest extends SettingsTestCase
 		$this->assertStringNotContainsString($plain, (string) $trail[0]['new_value'] . (string) $trail[0]['old_value']);
 	}
 
+	public function test_a_key_the_project_declares_secret_is_masked_in_the_own_trail_even_as_a_string(): void
+	{
+		$this->grant_admin();
+		$this->config->set_item('settings_secret_keys', ['ixaya.payments.*']);
+
+		$first = 'plain-string-secret-1111';
+		$second = 'plain-string-secret-2222';
+
+		$this->assertTrue($this->settings->set('ixaya.payments.stripe.key', $first, Settings_schema::TYPE_STRING, Settings_schema::SCOPE_GLOBAL, self::$admin_id));
+		$this->assertTrue($this->settings->set('ixaya.payments.stripe.key', $second, Settings_schema::TYPE_STRING, Settings_schema::SCOPE_GLOBAL, self::$admin_id));
+
+		// The response body already masks it; the trail must not be a second copy of it.
+		$presented = $this->settings->present('ixaya.payments.stripe.key', self::$admin_id);
+		$this->assertIsArray($presented);
+		$this->assertNull($presented['value']);
+
+		$trail = $this->audit_rows('ixaya.payments.stripe.key');
+		$this->assertCount(2, $trail);
+
+		// Search the whole serialized trail, not a field by eye: neither write may
+		// leave its value anywhere in the rows (including the JSON columns).
+		$serialized = json_encode($trail, JSON_THROW_ON_ERROR);
+		$this->assertStringNotContainsString($first, $serialized);
+		$this->assertStringNotContainsString($second, $serialized);
+		$this->assertSame(Settings_schema::AUDIT_MASK, $trail[0]['new_value']);
+		$this->assertSame(Settings_schema::AUDIT_MASK, $trail[1]['old_value']);
+		$this->assertSame(Settings_schema::AUDIT_MASK, $trail[1]['new_value']);
+	}
+
 	public function test_a_tampered_secret_is_a_translatable_refusal(): void
 	{
 		$this->assertTrue($this->settings->set('ixaya.smtp.password', 'secret-value', Settings_schema::TYPE_SECRET, Settings_schema::SCOPE_GLOBAL, Settings_schema::SYSTEM_ACTOR));

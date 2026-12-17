@@ -56,6 +56,29 @@ final class Settings_auditModuleTest extends SettingsTestCase
 		$this->assertStringContainsString(Settings_schema::AUDIT_MASK, (string) $events[0]['data_after']);
 	}
 
+	public function test_a_key_declared_secret_reaches_the_audit_module_masked_as_a_string_too(): void
+	{
+		$this->require_audit_module();
+		self::clear_audit_events();
+		$this->config->set_item('settings_secret_keys', ['ixaya.payments.*']);
+
+		$first = 'module-plain-secret-1111';
+		$second = 'module-plain-secret-2222';
+
+		$this->assertTrue($this->settings->set('ixaya.payments.key', $first, Settings_schema::TYPE_STRING, Settings_schema::SCOPE_GLOBAL, Settings_schema::SYSTEM_ACTOR));
+		$this->assertTrue($this->settings->set('ixaya.payments.key', $second, Settings_schema::TYPE_STRING, Settings_schema::SCOPE_GLOBAL, Settings_schema::SYSTEM_ACTOR));
+
+		$events = $this->events_for('global/ixaya.payments.key');
+
+		$this->assertCount(2, $events);
+		$serialized = json_encode($events, JSON_THROW_ON_ERROR);
+		$this->assertStringNotContainsString($first, $serialized);
+		$this->assertStringNotContainsString($second, $serialized);
+		$this->assertStringContainsString(Settings_schema::AUDIT_MASK, (string) $events[0]['data_after']);
+		$this->assertStringContainsString(Settings_schema::AUDIT_MASK, (string) $events[1]['data_before']);
+		$this->assertSame([], $this->audit_rows('ixaya.payments.key'), 'the own table must stay empty while the audit module records');
+	}
+
 	public function test_the_own_table_is_used_when_the_project_forces_it(): void
 	{
 		$this->require_audit_module();

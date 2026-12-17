@@ -69,20 +69,29 @@ bin/cli_run.sh manager/tools/plan      # settings: current == latest, pending 0
 
 ### About "enabling" the module
 
-`manager/tools` in 2.5.x has no `modules enable` command — it ships
-`modules [list|verify]`, which reports and validates, and it does not switch a
-module on. Activation is the two project-side facts above: the location entry
-(so the loader and the router see it) and `migrate` (so the tables exist). On a
-framework release that carries the contract v1 registry, listing the module in
-`application/config/modules.php` is the third step, and this manifest is what
-`modules verify settings` reads.
+No published 2.5.x tag ships a module command: `manager/tools` in 2.5.0, 2.5.1
+and 2.5.2 has no `modules enable`, no `modules [list|verify]` and no
+`MGR_Module_lib` (`git grep` over the three tags returns nothing). Activation is
+therefore the two project-side facts above and nothing else: the
+`modules_locations` entry (so the loader and the router see the module) and
+`migrate` (so the tables exist).
+
+The contract v1 registry — `application/config/modules.php`, `modules list`,
+`modules verify settings` — exists in the framework tree past the 2.5.0 tag and
+arrives with the release that carries it. On such a release, listing the module
+in `application/config/modules.php` becomes the third step and this manifest is
+what `modules verify` reads. On a 2.5.x install those commands are absent; do
+not document or run them there.
 
 Two project-side edits are optional:
 
 **1. Secrets the project keeps in a file or the environment.** A key stored with
 type `secret` is masked wherever it lives, but a key that only the file or
 environment layer defines has no stored type to say so. List those keys so they
-are masked too — exact names, or a prefix ending in `*`:
+are masked too — exact names, or a prefix ending in `*`. The list masks that key
+in every response body **and in both audit trails**, whatever its stored type
+(it is the same predicate), so a `string` key that holds a credential is covered
+as well:
 
 ```php
 // application/config/settings.php
@@ -199,7 +208,10 @@ every reader already expects. Delete the value first to change its type.
   so does `explain()`, and so does the list. There is no endpoint that returns
   the plaintext — code reads it with `secret()`, on the server.
 - **Never in the audit trail.** A secret's old and new value are stored as
-  `********`; the trail is not a second copy of the secret.
+  `********`, and so is any key listed in `settings_secret_keys` whatever its
+  stored type; the trail is not a second copy of the secret. Both trails (this
+  module's table and the `settings.changed` event) go through the same masking
+  predicate as a response body.
 - **Refused without a key.** With no `CF_ENCRYPTION_KEY` the module refuses to
   store a secret (`settings_error_no_encryption_key`) rather than falling back
   to plaintext.
@@ -337,7 +349,7 @@ Keys are `[A-Za-z0-9][A-Za-z0-9._-]*` and at most `settings_key_max_length` long
 The DDL goes through `MGR_Migration_builder`, so both tables are the same on
 MariaDB, MySQL and PostgreSQL (a `TIMESTAMPTZ` there instead of `TIMESTAMP`).
 Measured on PostgreSQL 19 (`DB_DRIVER=pdo/pgsql`, `DB_LOCALE_CI=und-u-ks-level2`):
-migrate, the 36-test suite, the reverse drill with rows present, and the HTTP
+migrate, the 42-test suite, the reverse drill with rows present, and the HTTP
 acceptance run below.
 
 `settings_value.scope_key` is `''` for the global scope and never NULL, so the
@@ -363,9 +375,9 @@ MGR_PROJECT_ROOT="$PWD" vendor/bin/phpstan analyse -c vendor/ixaya/manager-modul
 
 Measured green on PHP 8.3.32, PHPUnit 12.5.48, PHPStan 2.x, php-cs-fixer 3.95
 and PostgreSQL 19. In a project with `ixaya/manager-module-audit` installed:
-`Tests: 40, Assertions: 170, Skipped: 1.` — the skip is the "no audit package"
-case itself. In a project without it: `Tests: 40, Assertions: 159, Skipped: 3.`
-— the three audit-module cases skip and the own-table fallback runs. PHPStan is
+`Tests: 42, Assertions: 188, Skipped: 1.` — the skip is the "no audit package"
+case itself. In a project without it: `Tests: 42, Assertions: 169, Skipped: 4.`
+— the four audit-module cases skip and the own-table fallback runs. PHPStan is
 `[OK] No errors` and php-cs-fixer reports `0 of 21 files that can be fixed` in
 both.
 
@@ -376,7 +388,7 @@ What the four criteria of the card are measured by:
 | precedence with the five levels at once, showing what wins | `Settings_resolutionTest::test_all_five_layers_planted_at_once_let_the_user_win` and `…removing_layers_one_by_one_hands_the_key_down_the_chain` |
 | a secret in no API body (the body is searched, not eyeballed) | `Settings_apiTest::test_no_response_body_carries_a_stored_secret_in_clear` (and the HTTP run) |
 | a user without the permission does not write global | `Settings_accessTest::test_a_member_without_the_permission_cannot_write_global` (and the HTTP run: `403`) |
-| every change leaves who, when, old and new | `Settings_writeTest::test_a_write_records_its_actor_and_both_values`, `test_deleting_records_who_removed_which_value`, `test_a_secret_is_encrypted_at_rest_and_masked_in_the_trail`; `Settings_auditModuleTest` proves both trails |
+| every change leaves who, when, old and new | `Settings_writeTest::test_a_write_records_its_actor_and_both_values`, `test_deleting_records_who_removed_which_value`, `test_a_secret_is_encrypted_at_rest_and_masked_in_the_trail`, `test_a_key_the_project_declares_secret_is_masked_in_the_own_trail_even_as_a_string`; `Settings_auditModuleTest` proves both trails |
 
 ## What this module does not do
 
