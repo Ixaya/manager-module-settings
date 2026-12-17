@@ -18,20 +18,21 @@ values, masked secrets and an audit row for every change.
 
 | Path | What it is |
 |---|---|
-| `settings/module.json` | the manifest: contract v1 fields and the `settings_` table prefix |
-| `settings/config/settings.php` | every setting of the module itself, resolved from `SETTINGS_*` env vars |
-| `settings/migrations/default/20261216233000_Settings_create.php` | both tables, with their own `down()` |
-| `settings/models/Setting_value.php` | the rows: one per (scope, scope_key, key) |
-| `settings/models/Setting_audit.php` | the trail and its retention |
-| `settings/libraries/Settings_lib.php` | resolution, typed reads, writes, audit |
-| `settings/libraries/Settings_crypto.php` | AES-256-GCM over the framework's own key |
-| `settings/libraries/Settings_access.php` | who reads, who writes which scope |
-| `settings/libraries/Settings_schema.php` | the scopes, the types and the audit mask |
-| `settings/controllers/api/Settings.php` | `/settings/api/settings…` |
-| `settings/controllers/Tools.php` | `settings/tools/explain`, `settings/tools/prune_audit` |
-| `settings/language/{english,spanish}/settings_lang.php` | every message, both languages |
-| `settings/tests/` | the resolution order, the types, the secret rule and the RBAC |
-| `LICENSE` | MIT, Copyright (c) 2026 Ixaya |
+| `module.json` | the manifest: contract v1 fields and the `settings_` table prefix |
+| `config/settings.php` | every setting of the module itself, resolved from `SETTINGS_*` env vars |
+| `migrations/default/20261216233000_Settings_create.php` | both tables, with their own `down()` |
+| `models/Setting_value.php` | the rows: one per (scope, scope_key, key) |
+| `models/Setting_audit.php` | the trail and its retention |
+| `libraries/Settings_lib.php` | resolution, typed reads, writes, audit |
+| `libraries/Settings_crypto.php` | AES-256-GCM over the framework's own key |
+| `libraries/Settings_access.php` | who reads, who writes which scope |
+| `libraries/Settings_schema.php` | the scopes, the types and the audit mask |
+| `controllers/api/Settings.php` | `/settings/api/settings…` |
+| `controllers/Tools.php` | `settings/tools/explain`, `settings/tools/prune_audit` |
+| `language/{english,spanish}/settings_lang.php` | every message, both languages |
+| `tests/` | the resolution order, the types, the secret rule and the RBAC |
+| `phpunit.xml`, `phpstan.neon` | the module's own gates |
+| `composer.json`, `README.md`, `LICENSE` | package metadata, this page, MIT licence |
 
 ## Install
 
@@ -39,33 +40,39 @@ values, masked secrets and an audit row for every change.
 composer require ixaya/manager-module-settings
 ```
 
-The package is a container: the module lives in its `settings/` directory, so
-`module.json`'s `name` matches the directory the loader reads whatever path
-Composer installs it at. `vendor/` is not one of MX's module locations, so the
-project registers the **package root**:
-
-```php
-// application/config/config.php
-$config['modules_locations'] = [
-	dirname(FCPATH) . '/vendor/ixaya/manager-module-settings/' => '../../vendor/ixaya/manager-module-settings/',
-] + $config['modules_locations'];
-```
-
-The offset is relative to `APPPATH . 'controllers/'` — that `'../../vendor/…'`
-is what makes the controller resolve. With `'../vendor/…'` the module is found
-but every route answers 404 without a log line.
-
-The location names the **package root**, not the module directory: the
-migration runner globs `location . '*'` for directories that carry
-`migrations/<connection>/`, so a location pointing straight at `settings/`
-routes the controller and silently never migrates.
-
-Then create the tables:
+The package root is the module root: `module.json` sits beside `controllers/`.
+`vendor/` is not one of MX's module locations, and a module answers to its own
+name inside a location — the loader builds `settings/libraries/…` — so the
+package directory (`manager-module-settings`) does not serve it. Install is one
+link:
 
 ```bash
-bin/cli_run.sh manager/tools/migrate
-bin/cli_run.sh manager/tools/plan      # settings: current == latest, pending 0
+ln -s ../../vendor/ixaya/manager-module-settings application/modules/settings
 ```
+
+One link, two readers: the loader and the router look for a directory named
+`settings` inside a module location, and the migration runner globs
+`location . '*'` for directories that carry `migrations/<connection>/`. The
+link is both. Then create the tables:
+
+```bash
+bin/cli_run.sh manager/tools/migrate   # settings -> 20261216233000
+bin/cli_run.sh manager/tools/plan      # modules:settings:default, pending 0
+```
+
+Measured on PostgreSQL 19 with `ixaya/manager` 2.5.x: with the link the suite is
+`Tests: 42, Assertions: 169, Skipped: 4.` and `plan` prints
+`modules:settings:default current:20261216233000 latest:20261216233000`. Without
+it — and equally with a `modules_locations` entry naming the package root —
+`plan` has no `settings` line at all and the loader dies with
+`Unable to load the requested class: Settings_lib`. The entry is not a
+substitute for the link.
+
+**Upgrading from 0.1.x.** The module used to live in a `settings/` directory one
+level below the package root, and the project registered the package root
+through `modules_locations`. That shape is gone: an
+`application/modules/settings` link that pointed at `<package>/settings` must
+point at the package root, and the `modules_locations` entry is retired.
 
 ### About "enabling" the module
 
@@ -73,8 +80,8 @@ No published 2.5.x tag ships a module command: `manager/tools` in 2.5.0, 2.5.1
 and 2.5.2 has no `modules enable`, no `modules [list|verify]` and no
 `MGR_Module_lib` (`git grep` over the three tags returns nothing). Activation is
 therefore the two project-side facts above and nothing else: the
-`modules_locations` entry (so the loader and the router see the module) and
-`migrate` (so the tables exist).
+`application/modules/settings` link (so the loader and the router see the module)
+and `migrate` (so the tables exist).
 
 The contract v1 registry — `application/config/modules.php`, `modules list`,
 `modules verify settings` — exists in the framework tree past the 2.5.0 tag and
@@ -369,9 +376,13 @@ The suite needs a project that has the module installed — the framework boots
 there and the database is that project's test database:
 
 ```bash
-MGR_PROJECT_ROOT="$PWD" vendor/bin/phpunit -c vendor/ixaya/manager-module-settings/settings/phpunit.xml
-MGR_PROJECT_ROOT="$PWD" vendor/bin/phpstan analyse -c vendor/ixaya/manager-module-settings/settings/phpstan.neon
+MGR_PROJECT_ROOT="$PWD" vendor/bin/phpunit -c vendor/ixaya/manager-module-settings/phpunit.xml
+MGR_PROJECT_ROOT="$PWD" vendor/bin/phpstan analyse -c vendor/ixaya/manager-module-settings/phpstan.neon
 ```
+
+The same commands run from the package itself (`cd vendor/ixaya/manager-module-settings
+&& MGR_PROJECT_ROOT="<project>" vendor/bin/phpunit -c phpunit.xml`), because
+`bootstrap` and `<directory>` resolve against the config file's own directory.
 
 Measured green on PHP 8.3.32, PHPUnit 12.5.48, PHPStan 2.x, php-cs-fixer 3.95
 and PostgreSQL 19. In a project with `ixaya/manager-module-audit` installed:
